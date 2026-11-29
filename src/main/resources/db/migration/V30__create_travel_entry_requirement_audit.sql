@@ -1,3 +1,7 @@
+-- Verification timestamp is only populated when an administrator verifies a rule.
+ALTER TABLE travel_entry_requirements
+    ALTER COLUMN verified_at DROP NOT NULL;
+
 -- Auditable history for administrative changes to travel entry requirements.
 CREATE TABLE travel_entry_requirement_audit (
     id BIGSERIAL PRIMARY KEY,
