@@ -45,6 +45,10 @@ public class RecommendationService {
 
         List<Map<String, Object>> results = new ArrayList<>();
         for (City city : cities.findAllByOrderByNameAsc()) {
+            if (!matchesDestinationScope(trip, city)) {
+                continue;
+            }
+
             List<String> tags = split(city.getTags());
             List<String> matchedInterests = interests.stream()
                     .filter(interest -> containsIgnoreCase(tags, interest))
@@ -106,6 +110,7 @@ public class RecommendationService {
             item.put("city", city.getName());
             item.put("country", city.getCountry().getName());
             item.put("countryCode", city.getCountry().getIsoCode());
+            item.put("continent", city.getCountry().getContinent());
             item.put("score", totalScore);
             item.put("scoreBreakdown", Map.of(
                     "interests", interestScore,
@@ -130,7 +135,15 @@ public class RecommendationService {
             item.put("estimateLimitations", saved.getBudgetEstimateNotes() != null
                     ? saved.getBudgetEstimateNotes()
                     : "Le périmètre des dépenses incluses n'est pas documenté; vols, hébergement, repas, activités et formalités doivent être vérifiés séparément.");
-            item.put("notEvaluatedCriteria", List.of("nationality_and_entry_formalities", "travel_period_and_seasonality", "departure_transport_cost", "destination_scope"));
+            List<String> notEvaluated = new ArrayList<>(List.of(
+                    "nationality_and_entry_formalities",
+                    "travel_period_and_seasonality",
+                    "departure_transport_cost"));
+            if (isSpecificDestinationScope(trip.getDestinationScope())
+                    && (trip.getPreferredDestination() == null || trip.getPreferredDestination().isBlank())) {
+                notEvaluated.add("destination_scope");
+            }
+            item.put("notEvaluatedCriteria", notEvaluated);
             item.put("latitude", city.getLatitude());
             item.put("longitude", city.getLongitude());
             item.put("generatedAt", saved.getGeneratedAt());
@@ -154,6 +167,7 @@ public class RecommendationService {
             item.put("city", city.getName());
             item.put("country", city.getCountry().getName());
             item.put("countryCode", city.getCountry().getIsoCode());
+            item.put("continent", city.getCountry().getContinent());
             item.put("score", r.getScore());
             item.put("estimatedTripBudget", r.getEstimatedTripBudget());
             item.put("currency", r.getBudgetCurrency());
@@ -167,6 +181,20 @@ public class RecommendationService {
             item.put("generatedAt", r.getGeneratedAt());
             return item;
         }).toList();
+    }
+
+    private boolean matchesDestinationScope(TripRequest trip, City city) {
+        String scope = normalize(trip.getDestinationScope());
+        if (scope.contains("afrique uniquement")) {
+            return "AFRICA".equalsIgnoreCase(city.getCountry().getContinent());
+        }
+        // "Afrique et monde" intentionally keeps every catalogued destination.
+        // A specific destination is a preference, not a geographic continent filter.
+        return true;
+    }
+
+    private boolean isSpecificDestinationScope(String scope) {
+        return normalize(scope).contains("idee precise");
     }
 
     private int calculateBudgetScore(BigDecimal requested, BigDecimal estimate) {
