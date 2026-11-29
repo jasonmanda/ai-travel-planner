@@ -17,6 +17,9 @@ public class Country {
     @Column(length = 255)
     private String languages;
 
+    @Column(length = 30)
+    private String continent;
+
     protected Country() {
     }
 
@@ -34,5 +37,9 @@ public class Country {
 
     public String getCurrencyCode() {
         return currencyCode;
+    }
+
+    public String getContinent() {
+        return continent;
     }
 }
