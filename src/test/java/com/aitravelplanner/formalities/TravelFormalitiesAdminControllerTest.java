@@ -37,4 +37,22 @@ class TravelFormalitiesAdminControllerTest {
         assertEquals(409, exception.getStatusCode().value());
         verify(jdbc).queryForList(anyString(), any(Object[].class));
     }
+    @Test
+    void verificationRejectsNonGovernmentAuthorityEvenWhenHttpsIsUsed() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(String.class), any(Object[].class))).thenReturn("{}");
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(
+                Map.of("source_url", "https://iata.org/travel-centre", "data_status", "REVIEW_REQUIRED",
+                        "source_authority_level", "IATA_REFERENCE")
+        ));
+        TravelFormalitiesAdminController controller = new TravelFormalitiesAdminController(jdbc);
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> controller.verify(12L,
+                        new TravelFormalitiesAdminController.DecisionRequest("Cross-checked"),
+                        new UsernamePasswordAuthenticationToken("admin", "n/a")));
+
+        assertEquals(409, exception.getStatusCode().value());
+    }
+
 }
