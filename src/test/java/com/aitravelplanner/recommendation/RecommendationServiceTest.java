@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class RecommendationServiceTest {
 
@@ -24,15 +25,17 @@ class RecommendationServiceTest {
     private CityRepository cities;
     private RecommendationRepository recommendations;
     private RecommendationService service;
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void setUp() {
         trips = mock(TripRequestRepository.class);
         cities = mock(CityRepository.class);
         recommendations = mock(RecommendationRepository.class);
+        jdbc = mock(JdbcTemplate.class);
         when(recommendations.save(any(Recommendation.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        service = new RecommendationService(trips, cities, recommendations);
+        service = new RecommendationService(trips, cities, recommendations, jdbc);
     }
 
     @Test
