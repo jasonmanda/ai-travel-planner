@@ -6,6 +6,7 @@ import com.aitravelplanner.destination.CityRepository;
 import com.aitravelplanner.trip.TripRequest;
 import com.aitravelplanner.trip.TripRequestRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -24,12 +25,14 @@ public class RecommendationService {
     private final TripRequestRepository trips;
     private final CityRepository cities;
     private final RecommendationRepository recommendations;
+    private final JdbcTemplate jdbc;
 
     public RecommendationService(TripRequestRepository trips, CityRepository cities,
-                                 RecommendationRepository recommendations) {
+                                 RecommendationRepository recommendations, JdbcTemplate jdbc) {
         this.trips = trips;
         this.cities = cities;
         this.recommendations = recommendations;
+        this.jdbc = jdbc;
     }
 
     @Transactional
@@ -43,6 +46,7 @@ public class RecommendationService {
         recommendations.deleteByTripId(tripId);
         recommendations.flush();
 
+        Map<String, Map<String, Object>> formalitiesByDestination = loadFormalities(trip.getNationality());
         List<Map<String, Object>> results = new ArrayList<>();
         for (City city : cities.findAllByOrderByNameAsc()) {
             if (!matchesDestinationScope(trip, city)) {
@@ -129,6 +133,7 @@ public class RecommendationService {
             item.put("budgetStatus", budgetStatus);
             item.put("matchedInterests", matchedInterests);
             item.put("explanation", explanation);
+            item.put("travelFormalities", formalitiesByDestination.getOrDefault(city.getCountry().getIsoCode(), unavailableFormalities(trip.getNationality(), city.getCountry().getIsoCode())));
             item.put("estimateBasis", hasEstimate
                     ? "Budget journalier catalogue × durée × nombre de voyageurs"
                     : null);
@@ -159,6 +164,7 @@ public class RecommendationService {
         if (!trips.existsById(tripId)) {
             throw new TripNotFoundException(tripId.toString());
         }
+        String nationality = trips.findById(tripId).map(TripRequest::getNationality).orElse(null);
         return recommendations.findByTripIdOrderByScoreDesc(tripId).stream().map(r -> {
             City city = r.getCity();
             Map<String, Object> item = new LinkedHashMap<>();
@@ -179,8 +185,109 @@ public class RecommendationService {
             item.put("budgetStatus", r.getBudgetStatus());
             item.put("explanation", r.getExplanation());
             item.put("generatedAt", r.getGeneratedAt());
+            item.put("travelFormalities", formalitiesFor(nationality, city.getCountry().getIsoCode()));
             return item;
         }).toList();
+    }
+
+
+    /**
+     * Loads all entry rules for the passport nationality in one query, avoiding
+     * one database round-trip per destination. Only current VERIFIED records
+     * are presented as verified; expired and unreviewed records remain warnings.
+     */
+    private Map<String, Map<String, Object>> loadFormalities(String nationality) {
+        String nationalityCode = resolveNationalityCode(nationality);
+        if (nationalityCode == null) return Map.of();
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT destination_iso_code AS "destinationCode",
+                       visa_requirement AS "visaRequirement",
+                       maximum_stay_days AS "maximumStayDays",
+                       passport_validity_months AS "passportValidityMonths",
+                       passport_blank_pages AS "passportBlankPages",
+                       vaccination_requirements AS "vaccinationRequirements",
+                       health_requirements AS "healthRequirements",
+                       additional_requirements AS "additionalRequirements",
+                       source_name AS "sourceName", source_url AS "sourceUrl",
+                       verified_at AS "verifiedAt", valid_until AS "validUntil",
+                       data_status AS "dataStatus"
+                FROM travel_entry_requirements
+                WHERE nationality_iso_code = ?
+                """, nationalityCode);
+        Map<String, Map<String, Object>> result = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            String destination = String.valueOf(row.get("destinationCode"));
+            result.put(destination, normalizeFormalities(nationalityCode, destination, row));
+        }
+        return result;
+    }
+
+    private Map<String, Object> formalitiesFor(String nationality, String destinationCode) {
+        String nationalityCode = resolveNationalityCode(nationality);
+        if (nationalityCode == null) return unavailableFormalities(nationality, destinationCode);
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT destination_iso_code AS "destinationCode",
+                       visa_requirement AS "visaRequirement",
+                       maximum_stay_days AS "maximumStayDays",
+                       passport_validity_months AS "passportValidityMonths",
+                       passport_blank_pages AS "passportBlankPages",
+                       vaccination_requirements AS "vaccinationRequirements",
+                       health_requirements AS "healthRequirements",
+                       additional_requirements AS "additionalRequirements",
+                       source_name AS "sourceName", source_url AS "sourceUrl",
+                       verified_at AS "verifiedAt", valid_until AS "validUntil",
+                       data_status AS "dataStatus"
+                FROM travel_entry_requirements
+                WHERE nationality_iso_code = ? AND destination_iso_code = ?
+                """, nationalityCode, destinationCode);
+        return rows.isEmpty()
+                ? unavailableFormalities(nationalityCode, destinationCode)
+                : normalizeFormalities(nationalityCode, destinationCode, rows.getFirst());
+    }
+
+    private String resolveNationalityCode(String nationality) {
+        if (nationality == null || nationality.isBlank()) return null;
+        String value = nationality.trim().toUpperCase(Locale.ROOT);
+        if (value.matches("[A-Z]{2}")) return value;
+        List<String> codes = jdbc.query("""
+                SELECT iso_code FROM countries
+                WHERE LOWER(name) = LOWER(?) LIMIT 1
+                """, (rs, rowNum) -> rs.getString(1), nationality.trim());
+        return codes.isEmpty() ? null : codes.getFirst();
+    }
+
+    private Map<String, Object> normalizeFormalities(String nationalityCode, String destinationCode,
+                                                      Map<String, Object> row) {
+        Map<String, Object> result = new LinkedHashMap<>(row);
+        result.put("nationalityCode", nationalityCode);
+        result.put("destinationCode", destinationCode);
+        Object validUntil = result.get("validUntil");
+        boolean expired = validUntil instanceof java.sql.Date date
+                && date.toLocalDate().isBefore(java.time.LocalDate.now());
+        String status = String.valueOf(result.get("dataStatus"));
+        if (expired) status = "EXPIRED";
+        result.put("dataStatus", status);
+        boolean verified = "VERIFIED".equals(status);
+        result.put("informationStatus", verified ? "VERIFIED" : expired ? "EXPIRED" : "NOT_VERIFIED");
+        result.put("advisory", verified
+                ? "Règle vérifiée dans le référentiel. Confirmez toujours les exigences auprès des autorités avant le départ."
+                : "Formalités non confirmées ou expirées. Vérifiez auprès des autorités officielles avant toute réservation.");
+        return result;
+    }
+
+    private Map<String, Object> unavailableFormalities(String nationality, String destinationCode) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("nationalityCode", nationality);
+        result.put("destinationCode", destinationCode);
+        result.put("visaRequirement", "UNKNOWN");
+        result.put("dataStatus", "NOT_VERIFIED");
+        result.put("informationStatus", "NOT_VERIFIED");
+        result.put("advisory", "Aucune règle vérifiée disponible. L'absence de données ne signifie jamais une exemption de visa.");
+        result.put("sourceName", null);
+        result.put("sourceUrl", null);
+        result.put("verifiedAt", null);
+        result.put("validUntil", null);
+        return result;
     }
 
     private boolean matchesDestinationScope(TripRequest trip, City city) {
