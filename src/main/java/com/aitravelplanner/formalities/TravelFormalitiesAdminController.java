@@ -84,8 +84,11 @@ public class TravelFormalitiesAdminController {
                       COUNT(*) FILTER (WHERE data_status='VERIFIED' AND valid_until < CURRENT_DATE) AS expired,
                       COUNT(*) FILTER (WHERE data_status='REVIEW_REQUIRED') AS review_required,
                       COUNT(*) FILTER (WHERE data_status='REJECTED') AS rejected,
-                      COUNT(*) AS recorded
-                    FROM travel_entry_requirements
+                      COUNT(r.id) AS recorded
+                    FROM countries n CROSS JOIN countries d
+                    LEFT JOIN travel_entry_requirements r
+                      ON r.nationality_iso_code=n.iso_code AND r.destination_iso_code=d.iso_code
+                    WHERE n.iso_code <> d.iso_code
                 )
                 SELECT country_count.total AS country_count,
                        pair_count.total_pairs AS total_pairs,
