@@ -161,10 +161,9 @@ public class RecommendationService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> find(UUID tripId) {
-        if (!trips.existsById(tripId)) {
-            throw new TripNotFoundException(tripId.toString());
-        }
-        String nationality = trips.findById(tripId).map(TripRequest::getNationality).orElse(null);
+        TripRequest trip = trips.findById(tripId)
+                .orElseThrow(() -> new TripNotFoundException(tripId.toString()));
+        Map<String, Map<String, Object>> formalitiesByDestination = loadFormalities(trip.getNationality());
         return recommendations.findByTripIdOrderByScoreDesc(tripId).stream().map(r -> {
             City city = r.getCity();
             Map<String, Object> item = new LinkedHashMap<>();
@@ -185,7 +184,7 @@ public class RecommendationService {
             item.put("budgetStatus", r.getBudgetStatus());
             item.put("explanation", r.getExplanation());
             item.put("generatedAt", r.getGeneratedAt());
-            item.put("travelFormalities", formalitiesFor(nationality, city.getCountry().getIsoCode()));
+            item.put("travelFormalities", formalitiesByDestination.getOrDefault(city.getCountry().getIsoCode(), unavailableFormalities(trip.getNationality(), city.getCountry().getIsoCode())));
             return item;
         }).toList();
     }
