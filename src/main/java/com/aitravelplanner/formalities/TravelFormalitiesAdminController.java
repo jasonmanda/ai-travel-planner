@@ -152,6 +152,7 @@ public class TravelFormalitiesAdminController {
         List<Map<String, Object>> duplicates = new ArrayList<>();
         for (ImportRule rule : request.rules()) {
             String authority = rule.sourceAuthorityLevel().toUpperCase(Locale.ROOT);
+            validateCountryPair(rule.nationalityCode(), rule.destinationCode());
             List<Map<String, Object>> rows = jdbc.queryForList("""
                     INSERT INTO travel_entry_requirements (
                         nationality_iso_code, destination_iso_code, visa_requirement,
@@ -218,6 +219,7 @@ public class TravelFormalitiesAdminController {
     @Transactional
     public Map<String, Object> create(@Valid @RequestBody RequirementRequest request,
                                       Authentication authentication) {
+        validateCountryPair(request.nationalityCode(), request.destinationCode());
         String nationality = request.nationalityCode().toUpperCase();
         String destination = request.destinationCode().toUpperCase();
         Long id = jdbc.queryForObject("""
@@ -246,6 +248,7 @@ public class TravelFormalitiesAdminController {
     public Map<String, Object> update(@PathVariable long id,
                                       @Valid @RequestBody RequirementRequest request,
                                       Authentication authentication) {
+        validateCountryPair(request.nationalityCode(), request.destinationCode());
         String before = snapshot(id);
         jdbc.update("""
                 UPDATE travel_entry_requirements SET
@@ -323,6 +326,23 @@ public class TravelFormalitiesAdminController {
                 WHERE requirement_id=?
                 ORDER BY created_at DESC, id DESC
                 """, id);
+    }
+
+
+    private void validateCountryPair(String nationality, String destination) {
+        String n = nationality.toUpperCase(Locale.ROOT);
+        String d = destination.toUpperCase(Locale.ROOT);
+        if (n.equals(d)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Nationality and destination must be different countries.");
+        }
+        Integer found = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM countries WHERE iso_code IN (?, ?)
+                """, Integer.class, n, d);
+        if (found == null || found != 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Both nationality and destination must exist in the country catalog.");
+        }
     }
 
     private Map<String, Object> find(long id) {
