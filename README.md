@@ -215,3 +215,17 @@ GET /api/v1/travel-formalities?nationality=CF&destination=MA
 Both parameters are ISO 3166-1 alpha-2 country codes. A populated record returns its visa category, stay/passport/health fields, source, verification timestamp, and validity date. Records that are not verified or whose `valid_until` date has passed are explicitly flagged and accompanied by a warning. The API does not provide legal advice; travelers must reconfirm requirements with the destination country's official authorities before departure.
 
 Supported visa categories: `VISA_REQUIRED`, `VISA_ON_ARRIVAL`, `E_VISA`, `VISA_FREE`, `TRANSIT_ONLY`, `UNKNOWN`. Data must be entered only after review against authoritative government or consular sources.
+
+
+## Travel Formalities Admin API V1
+
+The read endpoint remains public and read-only. Administrative write operations are protected by HTTP Basic authentication and the `ADMIN` role at `/api/v1/admin/travel-formalities/**`. Configure `APP_ADMIN_USERNAME` and `APP_ADMIN_PASSWORD` as deployment secrets; if either is absent, no admin account is provisioned.
+
+- `GET /api/v1/admin/travel-formalities` — list rules; optional `nationality`, `destination`, and `status` filters.
+- `POST /api/v1/admin/travel-formalities` — create a rule in `REVIEW_REQUIRED`.
+- `PUT /api/v1/admin/travel-formalities/{id}` — update a rule and return it to `REVIEW_REQUIRED`.
+- `POST /api/v1/admin/travel-formalities/{id}/verify` — verify a rule; requires an HTTPS source URL and a non-empty decision reason.
+- `POST /api/v1/admin/travel-formalities/{id}/reject` — reject a rule with a reason.
+- `GET /api/v1/admin/travel-formalities/{id}/history` — view immutable before/after snapshots and actor/action metadata.
+
+Migration `V30__create_travel_entry_requirement_audit.sql` adds the audit history table and allows `verified_at` to remain null until a rule is explicitly verified. Create/update never mark data as verified. Only the explicit verification action stamps `verified_at`.
