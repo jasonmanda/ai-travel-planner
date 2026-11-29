@@ -43,7 +43,7 @@ public class TravelFormalitiesAdminController {
             @NotBlank @Pattern(regexp = "^https://.+") String sourceUrl,
             @Min(1) @Max(3650) Integer validityDays,
             String verificationNotes,
-            String sourceAuthorityLevel
+            @Pattern(regexp = "^(OFFICIAL_GOVERNMENT|GOVERNMENT_TRAVEL_ADVICE|IATA_REFERENCE|OTHER)$") String sourceAuthorityLevel
     ) {}
 
     public record DecisionRequest(@NotBlank String reason) {}
