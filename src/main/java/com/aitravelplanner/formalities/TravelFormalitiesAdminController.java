@@ -72,7 +72,7 @@ public class TravelFormalitiesAdminController {
                     source_name, source_url, verified_at, valid_until, data_status,
                     verification_notes
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL,
-                          CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_DATE + ? END,
+                          CASE WHEN CAST(? AS INTEGER) IS NULL THEN NULL ELSE CURRENT_DATE + CAST(? AS INTEGER) END,
                           'REVIEW_REQUIRED', ?)
                 RETURNING id
                 """, Long.class,
@@ -97,7 +97,7 @@ public class TravelFormalitiesAdminController {
                     maximum_stay_days=?, passport_validity_months=?, passport_blank_pages=?,
                     vaccination_requirements=?, health_requirements=?, additional_requirements=?,
                     source_name=?, source_url=?, verified_at=NULL,
-                    valid_until=CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_DATE + ? END,
+                    valid_until=CASE WHEN CAST(? AS INTEGER) IS NULL THEN NULL ELSE CURRENT_DATE + CAST(? AS INTEGER) END,
                     verification_notes=?, data_status='REVIEW_REQUIRED',
                     updated_at=CURRENT_TIMESTAMP
                 WHERE id=?
