@@ -187,3 +187,16 @@ Ne pas committer ces valeurs et ne pas exposer HTTP Basic sans HTTPS en producti
 La file de revue compte un champ comme vérifié uniquement si un événement non rejeté contient ce champ et la valeur JSONB exacte actuellement présente dans le catalogue. Le formulaire photographie les valeurs de la base côté serveur : les valeurs ne sont jamais acceptées depuis le navigateur. Les six champs essentiels sont le nom, la catégorie, la description, la latitude, la longitude et la durée.
 
 Une validation partielle ne promeut pas une fiche à `VERIFIED`. Les règles de qualité des sources et d'éligibilité aux recommandations restent inchangées. Une source opérateur demeure une source opérateur ; la validation d'un champ ne confirme pas automatiquement horaires, tarifs, disponibilité ou conditions d'accès.
+
+
+## Destination scope filtering V3
+
+The trip field `destinationScope` is applied by the deterministic recommendation engine:
+
+- `Afrique uniquement`: only cities whose country has `continent = 'AFRICA'` are eligible.
+- `Afrique et monde`: all catalogued destinations remain eligible.
+- `J’ai une idée précise`: currently treated as a destination preference flow; a concrete preferred destination must be supplied separately before it can be enforced as a hard filter.
+
+Migration `V28__add_country_continent_for_destination_scope.sql` adds `countries.continent` and classifies African countries using ISO alpha-2 codes. Countries with missing/unclassified continent metadata are intentionally excluded from Africa-only results. Apply V28 manually after V27, following the database migration procedure above. The migration is additive and does not modify previous scripts.
+
+Recommendation responses expose the destination `continent`. The `destination_scope` criterion is no longer reported as unevaluated when the selected scope is applied; it remains unevaluated for the specific-destination flow until an actual destination is provided.
