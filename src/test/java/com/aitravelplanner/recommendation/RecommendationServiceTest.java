@@ -161,6 +161,50 @@ class RecommendationServiceTest {
         assertEquals(new BigDecimal("450000"), result.get("estimatedTripBudget"));
     }
 
+    @Test
+    void africaOnlyScopeExcludesCountriesOutsideAfricaAndUnknownContinents() {
+        UUID tripId = UUID.randomUUID();
+        TripRequest trip = mockTrip();
+        when(trip.getDestinationScope()).thenReturn("Afrique uniquement");
+        when(trips.findById(tripId)).thenReturn(Optional.of(trip));
+
+        City africanCity = mockCity("INDICATIVE", "100");
+        when(africanCity.getCountry().getContinent()).thenReturn("AFRICA");
+        when(africanCity.getCountry().getIsoCode()).thenReturn("MA");
+        City asianCity = mockCity("INDICATIVE", "100");
+        when(asianCity.getCountry().getContinent()).thenReturn("ASIA");
+        when(asianCity.getCountry().getIsoCode()).thenReturn("TH");
+        City unknownRegionCity = mockCity("INDICATIVE", "100");
+        when(unknownRegionCity.getCountry().getContinent()).thenReturn(null);
+
+        when(cities.findAllByOrderByNameAsc())
+                .thenReturn(List.of(africanCity, asianCity, unknownRegionCity));
+
+        List<Map<String, Object>> result = service.generate(tripId);
+
+        assertEquals(1, result.size());
+        assertEquals("AFRICA", result.get(0).get("continent"));
+        assertEquals("MA", result.get(0).get("countryCode"));
+        assertFalse(((List<?>) result.get(0).get("notEvaluatedCriteria")).contains("destination_scope"));
+        verify(recommendations, times(1)).save(any(Recommendation.class));
+    }
+
+    @Test
+    void worldwideScopeKeepsAllCataloguedContinents() {
+        UUID tripId = UUID.randomUUID();
+        TripRequest trip = mockTrip();
+        when(trip.getDestinationScope()).thenReturn("Afrique et monde");
+        when(trips.findById(tripId)).thenReturn(Optional.of(trip));
+
+        City africanCity = mockCity("INDICATIVE", "100");
+        when(africanCity.getCountry().getContinent()).thenReturn("AFRICA");
+        City asianCity = mockCity("INDICATIVE", "100");
+        when(asianCity.getCountry().getContinent()).thenReturn("ASIA");
+        when(cities.findAllByOrderByNameAsc()).thenReturn(List.of(africanCity, asianCity));
+
+        assertEquals(2, service.generate(tripId).size());
+    }
+
     private TripRequest mockTrip() {
         TripRequest trip = mock(TripRequest.class);
         when(trip.getAdults()).thenReturn(1);
