@@ -200,3 +200,18 @@ The trip field `destinationScope` is applied by the deterministic recommendation
 Migration `V28__add_country_continent_for_destination_scope.sql` adds `countries.continent` and classifies African countries using ISO alpha-2 codes. Countries with missing/unclassified continent metadata are intentionally excluded from Africa-only results. Apply V28 manually after V27, following the database migration procedure above. The migration is additive and does not modify previous scripts.
 
 Recommendation responses expose the destination `continent`. The `destination_scope` criterion is no longer reported as unevaluated when the selected scope is applied; it remains unevaluated for the specific-destination flow until an actual destination is provided.
+
+
+## Travel Formalities Engine V1
+
+Migration `V29__create_travel_entry_requirements.sql` creates a nationality/destination-specific store for entry rules. It intentionally inserts no visa rules: missing data returns `NOT_VERIFIED` and `visaRequirement=UNKNOWN`, never a presumed visa exemption.
+
+Read endpoint:
+
+```http
+GET /api/v1/travel-formalities?nationality=CF&destination=MA
+```
+
+Both parameters are ISO 3166-1 alpha-2 country codes. A populated record returns its visa category, stay/passport/health fields, source, verification timestamp, and validity date. Records that are not verified or whose `valid_until` date has passed are explicitly flagged and accompanied by a warning. The API does not provide legal advice; travelers must reconfirm requirements with the destination country's official authorities before departure.
+
+Supported visa categories: `VISA_REQUIRED`, `VISA_ON_ARRIVAL`, `E_VISA`, `VISA_FREE`, `TRANSIT_ONLY`, `UNKNOWN`. Data must be entered only after review against authoritative government or consular sources.
