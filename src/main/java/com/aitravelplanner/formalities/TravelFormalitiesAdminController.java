@@ -50,9 +50,9 @@ public class TravelFormalitiesAdminController {
             @RequestParam(required = false) String status) {
         return jdbc.queryForList("""
                 SELECT * FROM travel_entry_requirements
-                WHERE (? IS NULL OR nationality_iso_code = UPPER(?))
-                  AND (? IS NULL OR destination_iso_code = UPPER(?))
-                  AND (? IS NULL OR data_status = UPPER(?))
+                WHERE (CAST(? AS VARCHAR) IS NULL OR nationality_iso_code = UPPER(?))
+                  AND (CAST(? AS VARCHAR) IS NULL OR destination_iso_code = UPPER(?))
+                  AND (CAST(? AS VARCHAR) IS NULL OR data_status = UPPER(?))
                 ORDER BY updated_at DESC
                 """, nationality, nationality, destination, destination, status, status);
     }
@@ -120,6 +120,10 @@ public class TravelFormalitiesAdminController {
         String before = snapshot(id);
         Map<String, Object> current = find(id);
         Object sourceUrl = current.get("source_url");
+        if (!"REVIEW_REQUIRED".equals(current.get("data_status"))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Only rules awaiting review can be verified.");
+        }
         if (sourceUrl == null || !sourceUrl.toString().startsWith("https://")) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "A secure HTTPS source URL is required before verification.");
