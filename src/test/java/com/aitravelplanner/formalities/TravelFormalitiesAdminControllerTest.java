@@ -25,7 +25,7 @@ class TravelFormalitiesAdminControllerTest {
         when(jdbc.queryForObject(anyString(), eq(String.class), any(Object[].class)))
                 .thenReturn("{}");
         when(jdbc.queryForList(anyString(), any(Object[].class)))
-                .thenReturn(List.of(Map.of("source_url", "http://untrusted.example")));
+                .thenReturn(List.of(Map.of("source_url", "http://untrusted.example", "data_status", "REVIEW_REQUIRED")));
 
         TravelFormalitiesAdminController controller = new TravelFormalitiesAdminController(jdbc);
 
