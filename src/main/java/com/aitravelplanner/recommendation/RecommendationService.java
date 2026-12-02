@@ -101,7 +101,11 @@ public class RecommendationService {
             int totalScore = weightedScore(interestScore, budgetScore, styleScore, preferenceScore);
 
             String budgetStatus;
-            if (!hasEstimate) {
+            if (usesComponentEstimate
+                    && Boolean.TRUE.equals(componentEstimate.get("hasPricedComponent"))
+                    && !Boolean.TRUE.equals(componentEstimate.get("currencyComparable"))) {
+                budgetStatus = "CURRENCY_NOT_COMPARABLE";
+            } else if (!hasEstimate) {
                 budgetStatus = "ESTIMATE_NOT_AVAILABLE";
             } else if (usesComponentEstimate && !verifiedEstimate) {
                 budgetStatus = "PARTIAL_ESTIMATE_NOT_USED_IN_SCORE";
@@ -334,6 +338,8 @@ public class RecommendationService {
         result.put("estimatedAmount", estimatedAmount);
         result.put("currency", comparableCurrency ? currency : null);
         result.put("scoreEligible", scoreEligible);
+        result.put("currencyComparable", comparableCurrency);
+        result.put("hasPricedComponent", hasPricedComponent);
         return result;
     }
 
