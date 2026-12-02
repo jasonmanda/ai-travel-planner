@@ -230,11 +230,42 @@ public class RecommendationService {
             List<Map<String, Object>> snapshots = loadCostComponentSnapshots(r.getId());
             item.put("estimatedStayCost", snapshots.isEmpty() ? null : r.getEstimatedTripBudget());
             item.put("costBreakdown", snapshots);
-            item.put("costCoverage", snapshots.isEmpty()
-                    ? Map.of("mode", "LEGACY_DAILY_BUDGET",
-                            "message", "Aucune ventilation par poste n'était enregistrée lors de la génération.")
-                    : Map.of("mode", "COMPONENT_SNAPSHOT",
-                            "scoreEligible", Set.of("WITHIN_BUDGET", "OVER_BUDGET_ESTIMATE").contains(r.getBudgetStatus())));
+            if (snapshots.isEmpty()) {
+                item.put("costCoverage", Map.of(
+                        "mode", "LEGACY_DAILY_BUDGET",
+                        "message", "Aucune ventilation par poste n'était enregistrée lors de la génération."));
+            } else {
+                Set<String> verifiedCategories = new HashSet<>();
+                Set<String> snapshotCurrencies = new HashSet<>();
+                boolean allSnapshotsVerified = true;
+                for (Map<String, Object> snapshot : snapshots) {
+                    if ("VERIFIED".equals(snapshot.get("dataStatus"))
+                            && snapshot.get("estimatedAmount") != null) {
+                        verifiedCategories.add(String.valueOf(snapshot.get("category")));
+                    } else {
+                        allSnapshotsVerified = false;
+                    }
+                    if (snapshot.get("currency") != null) {
+                        snapshotCurrencies.add(String.valueOf(snapshot.get("currency")));
+                    }
+                }
+                List<String> requiredCategories = List.of("ACCOMMODATION", "MEALS", "LOCAL_TRANSPORT");
+                List<String> missingCore = requiredCategories.stream()
+                        .filter(category -> !verifiedCategories.contains(category)).toList();
+                boolean currenciesComparable = snapshotCurrencies.size() == 1
+                        && snapshotCurrencies.iterator().next().equalsIgnoreCase(trip.getCurrency());
+                Map<String, Object> coverage = new LinkedHashMap<>();
+                coverage.put("mode", "COMPONENT_SNAPSHOT");
+                coverage.put("configuredComponents", snapshots.size());
+                coverage.put("verifiedComponents", verifiedCategories.size());
+                coverage.put("requiredVerifiedCategories", requiredCategories);
+                coverage.put("missingOrUnverifiedRequiredCategories", missingCore);
+                coverage.put("currencyComparable", currenciesComparable);
+                coverage.put("scoreEligible", allSnapshotsVerified && missingCore.isEmpty()
+                        && currenciesComparable);
+                coverage.put("excludedCategories", List.of("FLIGHTS", "VISA", "INSURANCE"));
+                item.put("costCoverage", coverage);
+            }
             return item;
         }).toList();
     }
