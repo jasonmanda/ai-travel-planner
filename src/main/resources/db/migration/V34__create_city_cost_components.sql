@@ -34,7 +34,7 @@ CREATE TABLE city_cost_components (
     ),
     CONSTRAINT ck_city_cost_component_source_url CHECK (
         source_url IS NULL OR (
-            (source_url LIKE 'http://%' OR source_url LIKE 'https://%')
+            (LOWER(source_url) LIKE 'http://%' OR LOWER(source_url) LIKE 'https://%')
             AND POSITION(' ' IN source_url) = 0
         )
     ),
