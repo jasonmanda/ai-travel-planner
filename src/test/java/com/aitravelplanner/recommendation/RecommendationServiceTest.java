@@ -150,7 +150,7 @@ class RecommendationServiceTest {
         when(recommendation.getExplanation()).thenReturn("Budget indicatif.");
         when(recommendation.getGeneratedAt())
                 .thenReturn(java.time.Instant.parse("2026-11-16T00:00:00Z"));
-        when(trips.existsById(tripId)).thenReturn(true);
+        when(trips.findById(tripId)).thenReturn(Optional.of(trip));
         when(recommendations.findByTripIdOrderByScoreDesc(tripId))
                 .thenReturn(List.of(recommendation));
 
