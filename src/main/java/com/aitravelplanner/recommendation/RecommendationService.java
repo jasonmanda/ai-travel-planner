@@ -149,6 +149,7 @@ public class RecommendationService {
                     "travelStyle", styleScore,
                     "preferredDestination", preferenceScore));
             item.put("estimatedTripBudget", estimatedTripBudget);
+            item.put("estimatedStayCost", usesComponentEstimate ? estimatedTripBudget : null);
             item.put("currency", estimateCurrency);
             item.put("budgetEstimateStatus", saved.getBudgetEstimateStatus());
             item.put("budgetSourceName", saved.getBudgetSourceName());
@@ -212,6 +213,7 @@ public class RecommendationService {
             item.put("continent", city.getCountry().getContinent());
             item.put("score", r.getScore());
             item.put("estimatedTripBudget", r.getEstimatedTripBudget());
+            item.put("estimatedStayCost", r.getEstimatedTripBudget());
             item.put("currency", r.getBudgetCurrency());
             item.put("budgetEstimateStatus", r.getBudgetEstimateStatus());
             item.put("budgetSourceName", r.getBudgetSourceName());
