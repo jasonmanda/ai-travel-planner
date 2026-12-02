@@ -213,7 +213,6 @@ public class RecommendationService {
             item.put("continent", city.getCountry().getContinent());
             item.put("score", r.getScore());
             item.put("estimatedTripBudget", r.getEstimatedTripBudget());
-            item.put("estimatedStayCost", r.getEstimatedTripBudget());
             item.put("currency", r.getBudgetCurrency());
             item.put("budgetEstimateStatus", r.getBudgetEstimateStatus());
             item.put("budgetSourceName", r.getBudgetSourceName());
@@ -225,11 +224,13 @@ public class RecommendationService {
             item.put("generatedAt", r.getGeneratedAt());
             item.put("travelFormalities", formalitiesByDestination.getOrDefault(city.getCountry().getIsoCode(), unavailableFormalities(trip.getNationality(), city.getCountry().getIsoCode())));
             List<Map<String, Object>> snapshots = loadCostComponentSnapshots(r.getId());
+            item.put("estimatedStayCost", snapshots.isEmpty() ? null : r.getEstimatedTripBudget());
             item.put("costBreakdown", snapshots);
             item.put("costCoverage", snapshots.isEmpty()
                     ? Map.of("mode", "LEGACY_DAILY_BUDGET",
                             "message", "Aucune ventilation par poste n'était enregistrée lors de la génération.")
-                    : Map.of("mode", "COMPONENT_SNAPSHOT"));
+                    : Map.of("mode", "COMPONENT_SNAPSHOT",
+                            "scoreEligible", Set.of("WITHIN_BUDGET", "OVER_BUDGET_ESTIMATE").contains(r.getBudgetStatus())));
             return item;
         }).toList();
     }
