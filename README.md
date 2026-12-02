@@ -65,7 +65,23 @@ La réponse POST contient l'UUID `id`; utilisez-le pour appeler le endpoint reco
 
 ## Configuration PostgreSQL locale
 
-Le fichier `compose.yaml` démarre PostgreSQL 16 avec les paramètres de développement suivants :
+Le dépôt contient deux configurations de connexion distinctes. **Les valeurs par défaut de Spring Boot ne correspondent pas automatiquement à celles de Docker Compose.**
+
+### Valeurs par défaut de Spring Boot
+
+Lorsque l'application est lancée directement sur la machine avec `mvn spring-boot:run`, et sans variables d'environnement, `src/main/resources/application.yml` utilise :
+
+| Paramètre | Valeur par défaut |
+|---|---|
+| URL JDBC | `jdbc:postgresql://localhost:5433/traveler` |
+| Utilisateur | `postgres` |
+| Mot de passe | Valeur de développement définie dans `application.yml` |
+
+Ces paramètres ciblent une instance PostgreSQL locale distincte. Ils ne sont pas ceux du service Docker Compose.
+
+### Valeurs de Docker Compose
+
+Le fichier `compose.yaml` démarre PostgreSQL 16 avec :
 
 | Paramètre | Valeur |
 |---|---|
@@ -75,43 +91,33 @@ Le fichier `compose.yaml` démarre PostgreSQL 16 avec les paramètres de dévelo
 | Utilisateur | `travel_user` |
 | Mot de passe | `travel_password` |
 
-Ces valeurs sont réservées au développement local. Le mot de passe est volontairement simple et ne doit jamais être réutilisé en production.
+Ce mot de passe est réservé au développement local et ne doit jamais être réutilisé en production.
 
-### Démarrage local
+### Utiliser la base Docker Compose avec Spring Boot
 
-Depuis la racine du backend, démarrez PostgreSQL puis l'application Spring Boot :
+Pour connecter l'application lancée sur la machine à la base Docker Compose, démarrez le service puis surchargez explicitement les paramètres Spring Boot :
 
 ```bash
 docker compose up -d
+
+export DB_URL="jdbc:postgresql://localhost:5432/travel_planner"
+export DB_USERNAME="travel_user"
+export DB_PASSWORD="travel_password"
+
 mvn spring-boot:run
 ```
 
-Lorsque Spring Boot s'exécute directement sur votre machine, sa configuration par défaut dans `src/main/resources/application.yml` utilise :
+Les variables `DB_URL`, `DB_USERNAME` et `DB_PASSWORD` ont priorité sur les valeurs par défaut de `application.yml`. Vous pouvez les adapter pour utiliser une autre instance PostgreSQL sans modifier le fichier de configuration.
 
-```yaml
-spring:
-  datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/travel_planner}
-    username: ${DB_USERNAME:travel_user}
-    password: ${DB_PASSWORD:travel_password}
+Si Spring Boot est exécuté dans un conteneur du même réseau Docker que PostgreSQL, utilisez le nom du service `postgres` comme hôte et le port interne `5432`, par exemple :
+
+```text
+jdbc:postgresql://postgres:5432/travel_planner
 ```
 
-Les valeurs par défaut de l'application correspondent donc au port publié, à la base, à l'utilisateur et au mot de passe définis dans `compose.yaml`.
+### Configuration de production
 
-### Surcharger la connexion
-
-Les variables d'environnement permettent de cibler une autre instance PostgreSQL sans modifier le code :
-
-```bash
-export DB_URL="jdbc:postgresql://localhost:5433/traveler"
-export DB_USERNAME="postgres"
-export DB_PASSWORD="votre-mot-de-passe-local"
-mvn spring-boot:run
-```
-
-Si l'application Spring Boot est elle-même exécutée dans un conteneur du même réseau Docker que le service PostgreSQL, utilisez le nom du service comme hôte (par exemple `postgres`) et le port interne `5432`, plutôt que `localhost`.
-
-Variables complémentaires : `CORS_ALLOWED_ORIGINS`. Les valeurs par défaut sont destinées au développement local. En production, définissez explicitement `DB_URL`, `DB_USERNAME` et `DB_PASSWORD` à partir d'un gestionnaire de secrets ; ne commitez aucun secret.
+Définissez explicitement `DB_URL`, `DB_USERNAME` et `DB_PASSWORD` à partir d'un gestionnaire de secrets. Ne réutilisez pas les identifiants de développement et ne commitez aucun secret.
 
 Hibernate utilise `ddl-auto: validate` : il vérifie la correspondance entre les entités et le schéma existant, mais ne crée ni ne modifie les tables. Les migrations SQL restent à appliquer manuellement selon la procédure documentée ci-dessus.
 
