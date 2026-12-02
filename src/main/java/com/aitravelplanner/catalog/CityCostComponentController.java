@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
@@ -52,9 +53,9 @@ public class CityCostComponentController {
             Authentication authentication) {
 
         requireCity(cityId);
-        String normalizedCategory = category == null ? "" : category.trim().toUpperCase();
-        String basis = request.pricingBasis() == null ? "" : request.pricingBasis().trim().toUpperCase();
-        String status = request.dataStatus() == null ? "" : request.dataStatus().trim().toUpperCase();
+        String normalizedCategory = category == null ? "" : category.trim().toUpperCase(Locale.ROOT);
+        String basis = request.pricingBasis() == null ? "" : request.pricingBasis().trim().toUpperCase(Locale.ROOT);
+        String status = request.dataStatus() == null ? "" : request.dataStatus().trim().toUpperCase(Locale.ROOT);
         if (!CATEGORIES.contains(normalizedCategory)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Catégorie de coût inconnue");
         }
@@ -68,7 +69,7 @@ public class CityCostComponentController {
         String sourceName = trimToNull(request.sourceName());
         String sourceUrl = trimToNull(request.sourceUrl());
         String notes = trimToNull(request.notes());
-        String currency = request.currency() == null ? null : request.currency().trim().toUpperCase();
+        String currency = request.currency() == null ? null : request.currency().trim().toUpperCase(Locale.ROOT);
         if ("UNKNOWN".equals(status)) {
             if (request.amount() != null || currency != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
