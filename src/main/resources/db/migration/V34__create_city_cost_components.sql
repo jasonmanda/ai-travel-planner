@@ -172,12 +172,12 @@ COMMENT ON TABLE trip_recommendation_cost_components IS
 COMMENT ON COLUMN city_cost_components.pricing_basis IS
     'PER_PERSON_PER_DAY, PER_PERSON_PER_TRIP, or PER_TRIP; defines how the component scales.';
 
-CREATE FUNCTION prevent_trip_recommendation_cost_component_mutation() RETURNS TRIGGER AS $$
+CREATE FUNCTION prevent_trip_recommendation_cost_component_update() RETURNS TRIGGER AS $
 BEGIN
     RAISE EXCEPTION 'Recommendation cost component snapshots are immutable';
 END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trg_trip_recommendation_cost_component_immutable
-BEFORE UPDATE OR DELETE ON trip_recommendation_cost_components
-FOR EACH ROW EXECUTE FUNCTION prevent_trip_recommendation_cost_component_mutation();
+BEFORE UPDATE ON trip_recommendation_cost_components
+FOR EACH ROW EXECUTE FUNCTION prevent_trip_recommendation_cost_component_update();
