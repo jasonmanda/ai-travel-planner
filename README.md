@@ -63,8 +63,57 @@ Adapter le nom du fichier à la migration à appliquer. Si la variable `DB_URL` 
 
 La réponse POST contient l'UUID `id`; utilisez-le pour appeler le endpoint recommendations.
 
-## Configuration
-Variables : `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `CORS_ALLOWED_ORIGINS`. Les valeurs par défaut sont prévues uniquement pour le développement local.
+## Configuration PostgreSQL locale
+
+Le fichier `compose.yaml` démarre PostgreSQL 16 avec les paramètres de développement suivants :
+
+| Paramètre | Valeur |
+|---|---|
+| Hôte depuis la machine locale | `localhost` |
+| Port publié | `5432` |
+| Base de données | `travel_planner` |
+| Utilisateur | `travel_user` |
+| Mot de passe | `travel_password` |
+
+Ces valeurs sont réservées au développement local. Le mot de passe est volontairement simple et ne doit jamais être réutilisé en production.
+
+### Démarrage local
+
+Depuis la racine du backend, démarrez PostgreSQL puis l'application Spring Boot :
+
+```bash
+docker compose up -d
+mvn spring-boot:run
+```
+
+Lorsque Spring Boot s'exécute directement sur votre machine, sa configuration par défaut dans `src/main/resources/application.yml` utilise :
+
+```yaml
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/travel_planner}
+    username: ${DB_USERNAME:travel_user}
+    password: ${DB_PASSWORD:travel_password}
+```
+
+Les valeurs par défaut de l'application correspondent donc au port publié, à la base, à l'utilisateur et au mot de passe définis dans `compose.yaml`.
+
+### Surcharger la connexion
+
+Les variables d'environnement permettent de cibler une autre instance PostgreSQL sans modifier le code :
+
+```bash
+export DB_URL="jdbc:postgresql://localhost:5433/traveler"
+export DB_USERNAME="postgres"
+export DB_PASSWORD="votre-mot-de-passe-local"
+mvn spring-boot:run
+```
+
+Si l'application Spring Boot est elle-même exécutée dans un conteneur du même réseau Docker que le service PostgreSQL, utilisez le nom du service comme hôte (par exemple `postgres`) et le port interne `5432`, plutôt que `localhost`.
+
+Variables complémentaires : `CORS_ALLOWED_ORIGINS`. Les valeurs par défaut sont destinées au développement local. En production, définissez explicitement `DB_URL`, `DB_USERNAME` et `DB_PASSWORD` à partir d'un gestionnaire de secrets ; ne commitez aucun secret.
+
+Hibernate utilise `ddl-auto: validate` : il vérifie la correspondance entre les entités et le schéma existant, mais ne crée ni ne modifie les tables. Les migrations SQL restent à appliquer manuellement selon la procédure documentée ci-dessus.
 
 ## Architecture
 `destination/` catalogue pays-villes; `trip/` demandes; `recommendation/` scoring; `config/` CORS; `common/` gestion des erreurs.
