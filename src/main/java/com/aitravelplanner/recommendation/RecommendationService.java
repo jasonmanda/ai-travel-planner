@@ -47,6 +47,7 @@ public class RecommendationService {
         recommendations.flush();
 
         Map<String, Map<String, Object>> formalitiesByDestination = loadFormalities(trip.getNationality());
+        Map<Long, List<Map<String, Object>>> costComponentsByCity = loadCityCostComponents();
         List<Map<String, Object>> results = new ArrayList<>();
         for (City city : cities.findAllByOrderByNameAsc()) {
             if (!matchesDestinationScope(trip, city)) {
@@ -62,18 +63,34 @@ public class RecommendationService {
                     ? NEUTRAL_SCORE
                     : percentage(matchedInterests.size(), interests.size());
 
-            boolean hasEstimate = city.getEstimatedDailyBudget() != null
+            List<Map<String, Object>> cityCostComponents =
+                    costComponentsByCity.getOrDefault(city.getId(), List.of());
+            Map<String, Object> componentEstimate = cityCostComponents.isEmpty()
+                    ? Map.of()
+                    : calculateCostComponents(cityCostComponents, trip.getDurationDays(), travellers);
+
+            boolean usesComponentEstimate = !cityCostComponents.isEmpty();
+            boolean hasLegacyEstimate = city.getEstimatedDailyBudget() != null
                     && city.getEstimatedDailyBudgetCurrency() != null;
-            BigDecimal estimatedTripBudget = hasEstimate
+            BigDecimal legacyTripBudget = hasLegacyEstimate
                     ? city.getEstimatedDailyBudget()
                         .multiply(BigDecimal.valueOf(trip.getDurationDays()))
                         .multiply(BigDecimal.valueOf(travellers))
-                        .setScale(0, RoundingMode.HALF_UP)
+                        .setScale(2, RoundingMode.HALF_UP)
                     : null;
 
-            boolean verifiedEstimate = "VERIFIED".equals(city.getEstimatedDailyBudgetStatus());
+            BigDecimal estimatedTripBudget = usesComponentEstimate
+                    ? (BigDecimal) componentEstimate.get("estimatedAmount")
+                    : legacyTripBudget;
+            String estimateCurrency = usesComponentEstimate
+                    ? (String) componentEstimate.get("currency")
+                    : city.getEstimatedDailyBudgetCurrency();
+            boolean hasEstimate = estimatedTripBudget != null && estimateCurrency != null;
+            boolean verifiedEstimate = usesComponentEstimate
+                    ? Boolean.TRUE.equals(componentEstimate.get("scoreEligible"))
+                    : "VERIFIED".equals(city.getEstimatedDailyBudgetStatus());
             boolean comparableCurrency = verifiedEstimate && hasEstimate
-                    && city.getEstimatedDailyBudgetCurrency().equalsIgnoreCase(trip.getCurrency());
+                    && estimateCurrency.equalsIgnoreCase(trip.getCurrency());
 
             int budgetScore = comparableCurrency
                     ? calculateBudgetScore(trip.getBudget(), estimatedTripBudget)
@@ -84,8 +101,14 @@ public class RecommendationService {
             int totalScore = weightedScore(interestScore, budgetScore, styleScore, preferenceScore);
 
             String budgetStatus;
-            if (!hasEstimate) {
+            if (usesComponentEstimate
+                    && Boolean.TRUE.equals(componentEstimate.get("hasPricedComponent"))
+                    && !Boolean.TRUE.equals(componentEstimate.get("currencyComparable"))) {
+                budgetStatus = "CURRENCY_NOT_COMPARABLE";
+            } else if (!hasEstimate) {
                 budgetStatus = "ESTIMATE_NOT_AVAILABLE";
+            } else if (usesComponentEstimate && !verifiedEstimate) {
+                budgetStatus = "PARTIAL_ESTIMATE_NOT_USED_IN_SCORE";
             } else if (!verifiedEstimate) {
                 budgetStatus = "INDICATIVE_NOT_USED_IN_SCORE";
             } else if (!comparableCurrency) {
@@ -98,15 +121,23 @@ public class RecommendationService {
             String explanation = buildExplanation(matchedInterests, interests, budgetStatus,
                     trip.getTravelStyle(), trip.getPreferredDestination());
 
+            String estimateStatus = usesComponentEstimate
+                    ? (verifiedEstimate ? "VERIFIED" : estimatedTripBudget == null ? "UNKNOWN" : "INDICATIVE")
+                    : city.getEstimatedDailyBudgetStatus();
             Recommendation saved = recommendations.save(new Recommendation(
                     trip, city, totalScore, estimatedTripBudget, budgetStatus,
-                    city.getEstimatedDailyBudgetStatus(),
-                    city.getEstimatedDailyBudgetCurrency(),
-                    city.getEstimatedDailyBudgetSourceName(),
-                    city.getEstimatedDailyBudgetSourceUrl(),
-                    city.getEstimatedDailyBudgetVerifiedAt(),
-                    city.getEstimatedDailyBudgetNotes(),
+                    estimateStatus,
+                    estimateCurrency,
+                    usesComponentEstimate ? null : city.getEstimatedDailyBudgetSourceName(),
+                    usesComponentEstimate ? null : city.getEstimatedDailyBudgetSourceUrl(),
+                    usesComponentEstimate ? null : city.getEstimatedDailyBudgetVerifiedAt(),
+                    usesComponentEstimate
+                            ? "Estimation détaillée des coûts sur place. Les vols, visas et assurances ne sont pas inclus."
+                            : city.getEstimatedDailyBudgetNotes(),
                     explanation));
+            if (usesComponentEstimate && saved.getId() != null) {
+                saveCostComponentSnapshots(saved.getId(), componentEstimate);
+            }
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", saved.getId());
@@ -122,7 +153,8 @@ public class RecommendationService {
                     "travelStyle", styleScore,
                     "preferredDestination", preferenceScore));
             item.put("estimatedTripBudget", estimatedTripBudget);
-            item.put("currency", saved.getBudgetCurrency());
+            item.put("estimatedStayCost", usesComponentEstimate ? estimatedTripBudget : null);
+            item.put("currency", estimateCurrency);
             item.put("budgetEstimateStatus", saved.getBudgetEstimateStatus());
             item.put("budgetSourceName", saved.getBudgetSourceName());
             item.put("budgetSourceUrl", saved.getBudgetSourceUrl());
@@ -134,12 +166,22 @@ public class RecommendationService {
             item.put("matchedInterests", matchedInterests);
             item.put("explanation", explanation);
             item.put("travelFormalities", formalitiesByDestination.getOrDefault(city.getCountry().getIsoCode(), unavailableFormalities(trip.getNationality(), city.getCountry().getIsoCode())));
-            item.put("estimateBasis", hasEstimate
-                    ? "Budget journalier catalogue × durée × nombre de voyageurs"
-                    : null);
-            item.put("estimateLimitations", saved.getBudgetEstimateNotes() != null
-                    ? saved.getBudgetEstimateNotes()
-                    : "Le périmètre des dépenses incluses n'est pas documenté; vols, hébergement, repas, activités et formalités doivent être vérifiés séparément.");
+            item.put("estimateBasis", usesComponentEstimate
+                    ? "Somme des composantes de séjour selon leur base tarifaire, la durée et le nombre de voyageurs"
+                    : hasEstimate
+                        ? "Budget journalier catalogue × durée × nombre de voyageurs"
+                        : null);
+            item.put("costBreakdown", usesComponentEstimate
+                    ? componentEstimate.get("components") : List.of());
+            item.put("costCoverage", usesComponentEstimate
+                    ? componentEstimate.get("coverage") : Map.of(
+                        "mode", "LEGACY_DAILY_BUDGET",
+                        "message", "Aucune ventilation par poste n'est encore renseignée pour cette destination."));
+            item.put("estimateLimitations", usesComponentEstimate
+                    ? "Estimation des coûts sur place uniquement. Les vols internationaux, frais de visa et assurance voyage ne sont pas inclus. Les postes absents ou non vérifiés ne sont pas présentés comme des coûts confirmés."
+                    : saved.getBudgetEstimateNotes() != null
+                        ? saved.getBudgetEstimateNotes()
+                        : "Le périmètre des dépenses incluses n'est pas documenté; vols, hébergement, repas, activités et formalités doivent être vérifiés séparément.");
             List<String> notEvaluated = new ArrayList<>(List.of(
                     "nationality_and_entry_formalities",
                     "travel_period_and_seasonality",
@@ -185,10 +227,186 @@ public class RecommendationService {
             item.put("explanation", r.getExplanation());
             item.put("generatedAt", r.getGeneratedAt());
             item.put("travelFormalities", formalitiesByDestination.getOrDefault(city.getCountry().getIsoCode(), unavailableFormalities(trip.getNationality(), city.getCountry().getIsoCode())));
+            List<Map<String, Object>> snapshots = loadCostComponentSnapshots(r.getId());
+            item.put("estimatedStayCost", snapshots.isEmpty() ? null : r.getEstimatedTripBudget());
+            item.put("costBreakdown", snapshots);
+            if (snapshots.isEmpty()) {
+                item.put("costCoverage", Map.of(
+                        "mode", "LEGACY_DAILY_BUDGET",
+                        "message", "Aucune ventilation par poste n'était enregistrée lors de la génération."));
+            } else {
+                Set<String> verifiedCategories = new HashSet<>();
+                Set<String> snapshotCurrencies = new HashSet<>();
+                boolean allSnapshotsVerified = true;
+                for (Map<String, Object> snapshot : snapshots) {
+                    if ("VERIFIED".equals(snapshot.get("dataStatus"))
+                            && snapshot.get("estimatedAmount") != null) {
+                        verifiedCategories.add(String.valueOf(snapshot.get("category")));
+                    } else {
+                        allSnapshotsVerified = false;
+                    }
+                    if (snapshot.get("currency") != null) {
+                        snapshotCurrencies.add(String.valueOf(snapshot.get("currency")));
+                    }
+                }
+                List<String> requiredCategories = List.of("ACCOMMODATION", "MEALS", "LOCAL_TRANSPORT");
+                List<String> missingCore = requiredCategories.stream()
+                        .filter(category -> !verifiedCategories.contains(category)).toList();
+                boolean currenciesComparable = snapshotCurrencies.size() == 1
+                        && snapshotCurrencies.iterator().next().equalsIgnoreCase(trip.getCurrency());
+                Map<String, Object> coverage = new LinkedHashMap<>();
+                coverage.put("mode", "COMPONENT_SNAPSHOT");
+                coverage.put("configuredComponents", snapshots.size());
+                coverage.put("verifiedComponents", verifiedCategories.size());
+                coverage.put("requiredVerifiedCategories", requiredCategories);
+                coverage.put("missingOrUnverifiedRequiredCategories", missingCore);
+                coverage.put("currencyComparable", currenciesComparable);
+                coverage.put("scoreEligible", allSnapshotsVerified && missingCore.isEmpty()
+                        && currenciesComparable);
+                coverage.put("excludedCategories", List.of("FLIGHTS", "VISA", "INSURANCE"));
+                item.put("costCoverage", coverage);
+            }
             return item;
         }).toList();
     }
 
+
+    private Map<Long, List<Map<String, Object>>> loadCityCostComponents() {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT city_id AS "cityId", category, amount, currency,
+                       pricing_basis AS "pricingBasis", data_status AS "dataStatus",
+                       source_name AS "sourceName", source_url AS "sourceUrl",
+                       verified_at AS "verifiedAt", notes
+                  FROM city_cost_components
+                 ORDER BY city_id, category
+                """);
+        Map<Long, List<Map<String, Object>>> result = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Long cityId = ((Number) row.get("cityId")).longValue();
+            result.computeIfAbsent(cityId, ignored -> new ArrayList<>()).add(row);
+        }
+        return result;
+    }
+
+    private Map<String, Object> calculateCostComponents(
+            List<Map<String, Object>> rows, int durationDays, int travellers) {
+        List<Map<String, Object>> breakdown = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+        String currency = null;
+        boolean comparableCurrency = true;
+        boolean allPricedVerified = true;
+        boolean hasPricedComponent = false;
+        Set<String> verifiedCategories = new HashSet<>();
+
+        for (Map<String, Object> row : rows) {
+            String category = String.valueOf(row.get("category"));
+            String status = String.valueOf(row.get("dataStatus"));
+            String basis = String.valueOf(row.get("pricingBasis"));
+            BigDecimal amount = (BigDecimal) row.get("amount");
+            String componentCurrency = (String) row.get("currency");
+            BigDecimal estimatedAmount = null;
+
+            if (amount != null && componentCurrency != null) {
+                hasPricedComponent = true;
+                estimatedAmount = switch (basis) {
+                    case "PER_PERSON_PER_DAY" -> amount
+                            .multiply(BigDecimal.valueOf(durationDays))
+                            .multiply(BigDecimal.valueOf(travellers));
+                    case "PER_PERSON_PER_TRIP" -> amount.multiply(BigDecimal.valueOf(travellers));
+                    case "PER_TRIP" -> amount;
+                    default -> null;
+                };
+                if (estimatedAmount != null) {
+                    estimatedAmount = estimatedAmount.setScale(2, RoundingMode.HALF_UP);
+                    total = total.add(estimatedAmount);
+                    if (currency == null) currency = componentCurrency;
+                    else if (!currency.equalsIgnoreCase(componentCurrency)) comparableCurrency = false;
+                }
+            }
+            if ("VERIFIED".equals(status) && estimatedAmount != null) {
+                verifiedCategories.add(category);
+            } else {
+                allPricedVerified = false;
+            }
+
+            Map<String, Object> component = new LinkedHashMap<>();
+            component.put("category", category);
+            component.put("amount", amount);
+            component.put("currency", componentCurrency);
+            component.put("pricingBasis", basis);
+            component.put("dataStatus", status);
+            component.put("estimatedAmount", estimatedAmount);
+            component.put("sourceName", row.get("sourceName"));
+            component.put("sourceUrl", row.get("sourceUrl"));
+            component.put("verifiedAt", row.get("verifiedAt"));
+            component.put("notes", row.get("notes"));
+            breakdown.add(component);
+        }
+
+        List<String> requiredCategories = List.of("ACCOMMODATION", "MEALS", "LOCAL_TRANSPORT");
+        List<String> missingCore = requiredCategories.stream()
+                .filter(category -> !verifiedCategories.contains(category))
+                .toList();
+        boolean scoreEligible = hasPricedComponent && comparableCurrency && allPricedVerified
+                && missingCore.isEmpty();
+        BigDecimal estimatedAmount = hasPricedComponent && comparableCurrency
+                ? total.setScale(2, RoundingMode.HALF_UP) : null;
+
+        Map<String, Object> coverage = new LinkedHashMap<>();
+        coverage.put("mode", "COMPONENT_ESTIMATE");
+        coverage.put("configuredComponents", rows.size());
+        coverage.put("verifiedComponents", verifiedCategories.size());
+        coverage.put("requiredVerifiedCategories", requiredCategories);
+        coverage.put("missingOrUnverifiedRequiredCategories", missingCore);
+        coverage.put("currencyComparable", comparableCurrency);
+        coverage.put("scoreEligible", scoreEligible);
+        coverage.put("excludedCategories", List.of("FLIGHTS", "VISA", "INSURANCE"));
+        coverage.put("excludedReason", "Ces coûts dépendent de l'itinéraire, de la nationalité ou du profil du voyageur et ne sont pas calculés à partir d'un tarif générique de ville.");
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("components", breakdown);
+        result.put("coverage", coverage);
+        result.put("estimatedAmount", estimatedAmount);
+        result.put("currency", comparableCurrency ? currency : null);
+        result.put("scoreEligible", scoreEligible);
+        result.put("currencyComparable", comparableCurrency);
+        result.put("hasPricedComponent", hasPricedComponent);
+        return result;
+    }
+
+    private void saveCostComponentSnapshots(Long recommendationId,
+                                            Map<String, Object> estimate) {
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> components = (List<Map<String, Object>>) estimate.get("components");
+        for (Map<String, Object> component : components) {
+            jdbc.update("""
+                    INSERT INTO trip_recommendation_cost_components
+                        (recommendation_id, category, amount, currency, pricing_basis,
+                         data_status, estimated_trip_amount, source_name, source_url,
+                         verified_at, notes)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    recommendationId, component.get("category"), component.get("amount"),
+                    component.get("currency"), component.get("pricingBasis"),
+                    component.get("dataStatus"), component.get("estimatedAmount"),
+                    component.get("sourceName"), component.get("sourceUrl"),
+                    component.get("verifiedAt"), component.get("notes"));
+        }
+    }
+
+    private List<Map<String, Object>> loadCostComponentSnapshots(Long recommendationId) {
+        if (recommendationId == null) return List.of();
+        return jdbc.queryForList("""
+                SELECT category, amount, currency, pricing_basis AS "pricingBasis",
+                       data_status AS "dataStatus",
+                       estimated_trip_amount AS "estimatedAmount",
+                       source_name AS "sourceName", source_url AS "sourceUrl",
+                       verified_at AS "verifiedAt", notes
+                  FROM trip_recommendation_cost_components
+                 WHERE recommendation_id = ?
+                 ORDER BY category
+                """, recommendationId);
+    }
 
     /**
      * Loads all entry rules for the passport nationality in one query, avoiding
@@ -357,6 +575,8 @@ public class RecommendationService {
         switch (budgetStatus) {
             case "ESTIMATE_NOT_AVAILABLE" ->
                     reasons.add("aucune estimation de budget journalier disponible; critère neutre dans le score");
+            case "PARTIAL_ESTIMATE_NOT_USED_IN_SCORE" ->
+                    reasons.add("estimation partielle des coûts sur place; les postes manquants ou non vérifiés sont exclus du score");
             case "INDICATIVE_NOT_USED_IN_SCORE" ->
                     reasons.add("budget indicatif affiché à titre informatif et exclu du score faute de vérification");
             case "CURRENCY_NOT_COMPARABLE" ->

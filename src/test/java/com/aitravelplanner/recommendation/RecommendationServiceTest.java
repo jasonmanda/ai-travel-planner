@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.contains;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class RecommendationServiceTest {
@@ -149,7 +150,7 @@ class RecommendationServiceTest {
         when(recommendation.getExplanation()).thenReturn("Budget indicatif.");
         when(recommendation.getGeneratedAt())
                 .thenReturn(java.time.Instant.parse("2026-11-16T00:00:00Z"));
-        when(trips.existsById(tripId)).thenReturn(true);
+        when(trips.findById(tripId)).thenReturn(Optional.of(trip));
         when(recommendations.findByTripIdOrderByScoreDesc(tripId))
                 .thenReturn(List.of(recommendation));
 
@@ -206,6 +207,71 @@ class RecommendationServiceTest {
         when(cities.findAllByOrderByNameAsc()).thenReturn(List.of(africanCity, asianCity));
 
         assertEquals(2, service.generate(tripId).size());
+    }
+
+    @Test
+    void verifiedCostComponentsProduceDetailedStayEstimateAndCanInfluenceScore() {
+        UUID tripId = UUID.randomUUID();
+        TripRequest trip = mockTrip();
+        when(trips.findById(tripId)).thenReturn(Optional.of(trip));
+        City city = mockCity("INDICATIVE", "100000");
+        when(city.getId()).thenReturn(42L);
+        when(cities.findAllByOrderByNameAsc()).thenReturn(List.of(city));
+        when(jdbc.queryForList(contains("FROM city_cost_components")))
+                .thenReturn(List.of(
+                        costComponent("ACCOMMODATION", "10000"),
+                        costComponent("MEALS", "5000"),
+                        costComponent("LOCAL_TRANSPORT", "3000")));
+
+        Map<String, Object> result = service.generate(tripId).get(0);
+
+        assertEquals(new BigDecimal("90000.00"), result.get("estimatedTripBudget"));
+        assertEquals("XOF", result.get("currency"));
+        assertEquals("WITHIN_BUDGET", result.get("budgetStatus"));
+        assertEquals(100, ((Map<?, ?>) result.get("scoreBreakdown")).get("budget"));
+        assertEquals(3, ((List<?>) result.get("costBreakdown")).size());
+        Map<?, ?> coverage = (Map<?, ?>) result.get("costCoverage");
+        assertEquals(Boolean.TRUE, coverage.get("scoreEligible"));
+        assertEquals(List.of("FLIGHTS", "VISA", "INSURANCE"), coverage.get("excludedCategories"));
+    }
+
+    @Test
+    void incompleteCostComponentsAreDisplayedAsPartialAndDoNotInfluenceScore() {
+        UUID tripId = UUID.randomUUID();
+        TripRequest trip = mockTrip();
+        when(trips.findById(tripId)).thenReturn(Optional.of(trip));
+        City city = mockCity("INDICATIVE", "100000");
+        when(city.getId()).thenReturn(42L);
+        when(cities.findAllByOrderByNameAsc()).thenReturn(List.of(city));
+        when(jdbc.queryForList(contains("FROM city_cost_components")))
+                .thenReturn(List.of(
+                        costComponent("ACCOMMODATION", "10000"),
+                        costComponent("MEALS", "5000")));
+
+        Map<String, Object> result = service.generate(tripId).get(0);
+
+        assertEquals(new BigDecimal("75000.00"), result.get("estimatedTripBudget"));
+        assertEquals("PARTIAL_ESTIMATE_NOT_USED_IN_SCORE", result.get("budgetStatus"));
+        assertEquals(70, ((Map<?, ?>) result.get("scoreBreakdown")).get("budget"));
+        Map<?, ?> coverage = (Map<?, ?>) result.get("costCoverage");
+        assertEquals(Boolean.FALSE, coverage.get("scoreEligible"));
+        assertTrue(((List<?>) coverage.get("missingOrUnverifiedRequiredCategories"))
+                .contains("LOCAL_TRANSPORT"));
+    }
+
+    private Map<String, Object> costComponent(String category, String dailyAmount) {
+        Map<String, Object> row = new java.util.HashMap<>();
+        row.put("cityId", 42L);
+        row.put("category", category);
+        row.put("amount", new BigDecimal(dailyAmount));
+        row.put("currency", "XOF");
+        row.put("pricingBasis", "PER_PERSON_PER_DAY");
+        row.put("dataStatus", "VERIFIED");
+        row.put("sourceName", "Source contrôlée");
+        row.put("sourceUrl", "https://example.org/costs");
+        row.put("verifiedAt", java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        row.put("notes", "Tarif par personne et par jour");
+        return row;
     }
 
     private TripRequest mockTrip() {

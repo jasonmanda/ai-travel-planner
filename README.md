@@ -284,3 +284,58 @@ The read endpoint remains public and read-only. Administrative write operations 
 - `GET /api/v1/admin/travel-formalities/{id}/history` — view immutable before/after snapshots and actor/action metadata.
 
 Migration `V30__create_travel_entry_requirement_audit.sql` adds the audit history table and allows `verified_at` to remain null until a rule is explicitly verified. Create/update never mark data as verified. Only the explicit verification action stamps `verified_at`.
+
+## Destination cost breakdown V1 (V34)
+
+Migration `V34__create_city_cost_components.sql` adds source-traceable cost components for each destination city. Apply it manually after V33 using the SQL migration procedure above. It does not seed any prices: no amount is inferred or invented.
+
+Supported city-level categories:
+- `ACCOMMODATION`
+- `MEALS`
+- `LOCAL_TRANSPORT`
+- `ACTIVITIES`
+- `OTHER`
+
+Supported pricing bases:
+- `PER_PERSON_PER_DAY`: amount × trip duration × number of travellers.
+- `PER_PERSON_PER_TRIP`: amount × number of travellers.
+- `PER_TRIP`: amount once for the whole group.
+
+Each component has a trust status (`VERIFIED`, `INDICATIVE`, or `UNKNOWN`), currency, source metadata and notes. A `VERIFIED` component requires a source name, HTTP(S) URL and verification timestamp. Updates are recorded in an append-only history table.
+
+### Administrative API
+
+The following routes require HTTP Basic authentication and the `ADMIN` role:
+
+- `GET /api/v1/admin/catalog/cities/{cityId}/cost-components` — list the current cost components for a city.
+- `PUT /api/v1/admin/catalog/cities/{cityId}/cost-components/{category}` — create or update a component and append a history event.
+
+Example request:
+
+```json
+{
+  "amount": 25000,
+  "currency": "XOF",
+  "pricingBasis": "PER_PERSON_PER_DAY",
+  "dataStatus": "VERIFIED",
+  "sourceName": "Source tarifaire officielle",
+  "sourceUrl": "https://example.org/pricing",
+  "notes": "Tarif vérifié par personne et par jour; préciser les inclusions."
+}
+```
+
+Use `INDICATIVE` only for a clearly labelled estimate and `UNKNOWN` when no amount is available. Never promote an indicative amount to verified without checking its source.
+
+### Recommendation calculation
+
+When a city has cost components, recommendation responses include:
+- `costBreakdown`: each component, its pricing basis, trust status, source and calculated trip amount.
+- `estimatedStayCost`: subtotal for the configured destination-stay components; `estimatedTripBudget` remains available for compatibility.
+- `costCoverage`: configured and verified component counts, missing required categories, currency comparability and excluded categories.
+
+The subtotal is not a complete end-to-end trip price. International flights, visa fees and travel insurance are deliberately excluded because they depend on the departure route, nationality or traveller profile. They are not filled with generic city averages.
+
+The budget score uses the component subtotal only when accommodation, meals and local transport are all present and verified, all priced components are verified, and their currencies are comparable with the requested trip budget. Otherwise the component subtotal may be displayed as partial, but it does not influence the recommendation score. If no component data exists, the legacy daily-budget calculation remains in place for backward compatibility.
+
+Each recommendation stores a snapshot of the component values used at generation time. Later catalogue edits do not rewrite historical recommendation cost breakdowns.
+
