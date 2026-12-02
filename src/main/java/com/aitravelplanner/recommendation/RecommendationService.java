@@ -132,7 +132,7 @@ public class RecommendationService {
                             : city.getEstimatedDailyBudgetNotes(),
                     explanation));
             if (usesComponentEstimate && saved.getId() != null) {
-                saveCostComponentSnapshots(saved.getId(), cityCostComponents, componentEstimate);
+                saveCostComponentSnapshots(saved.getId(), componentEstimate);
             }
 
             Map<String, Object> item = new LinkedHashMap<>();
@@ -261,7 +261,6 @@ public class RecommendationService {
         boolean allPricedVerified = true;
         boolean hasPricedComponent = false;
         Set<String> verifiedCategories = new HashSet<>();
-        Set<String> presentCategories = new HashSet<>();
 
         for (Map<String, Object> row : rows) {
             String category = String.valueOf(row.get("category"));
@@ -271,7 +270,6 @@ public class RecommendationService {
             String componentCurrency = (String) row.get("currency");
             BigDecimal estimatedAmount = null;
 
-            presentCategories.add(category);
             if (amount != null && componentCurrency != null) {
                 hasPricedComponent = true;
                 estimatedAmount = switch (basis) {
@@ -339,7 +337,6 @@ public class RecommendationService {
     }
 
     private void saveCostComponentSnapshots(Long recommendationId,
-                                            List<Map<String, Object>> rows,
                                             Map<String, Object> estimate) {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> components = (List<Map<String, Object>>) estimate.get("components");
