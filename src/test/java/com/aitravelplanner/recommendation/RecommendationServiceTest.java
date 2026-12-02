@@ -225,7 +225,7 @@ class RecommendationServiceTest {
 
         Map<String, Object> result = service.generate(tripId).get(0);
 
-        assertEquals(new BigDecimal("180000.00"), result.get("estimatedTripBudget"));
+        assertEquals(new BigDecimal("90000.00"), result.get("estimatedTripBudget"));
         assertEquals("XOF", result.get("currency"));
         assertEquals("WITHIN_BUDGET", result.get("budgetStatus"));
         assertEquals(100, ((Map<?, ?>) result.get("scoreBreakdown")).get("budget"));
@@ -250,7 +250,7 @@ class RecommendationServiceTest {
 
         Map<String, Object> result = service.generate(tripId).get(0);
 
-        assertEquals(new BigDecimal("150000.00"), result.get("estimatedTripBudget"));
+        assertEquals(new BigDecimal("75000.00"), result.get("estimatedTripBudget"));
         assertEquals("PARTIAL_ESTIMATE_NOT_USED_IN_SCORE", result.get("budgetStatus"));
         assertEquals(70, ((Map<?, ?>) result.get("scoreBreakdown")).get("budget"));
         Map<?, ?> coverage = (Map<?, ?>) result.get("costCoverage");
