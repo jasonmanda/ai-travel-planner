@@ -63,8 +63,63 @@ Adapter le nom du fichier à la migration à appliquer. Si la variable `DB_URL` 
 
 La réponse POST contient l'UUID `id`; utilisez-le pour appeler le endpoint recommendations.
 
-## Configuration
-Variables : `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `CORS_ALLOWED_ORIGINS`. Les valeurs par défaut sont prévues uniquement pour le développement local.
+## Configuration PostgreSQL locale
+
+Le dépôt contient deux configurations de connexion distinctes. **Les valeurs par défaut de Spring Boot ne correspondent pas automatiquement à celles de Docker Compose.**
+
+### Valeurs par défaut de Spring Boot
+
+Lorsque l'application est lancée directement sur la machine avec `mvn spring-boot:run`, et sans variables d'environnement, `src/main/resources/application.yml` utilise :
+
+| Paramètre | Valeur par défaut |
+|---|---|
+| URL JDBC | `jdbc:postgresql://localhost:5433/traveler` |
+| Utilisateur | `postgres` |
+| Mot de passe | Valeur de développement définie dans `application.yml` |
+
+Ces paramètres ciblent une instance PostgreSQL locale distincte. Ils ne sont pas ceux du service Docker Compose.
+
+### Valeurs de Docker Compose
+
+Le fichier `compose.yaml` démarre PostgreSQL 16 avec :
+
+| Paramètre | Valeur |
+|---|---|
+| Hôte depuis la machine locale | `localhost` |
+| Port publié | `5432` |
+| Base de données | `travel_planner` |
+| Utilisateur | `travel_user` |
+| Mot de passe | `travel_password` |
+
+Ce mot de passe est réservé au développement local et ne doit jamais être réutilisé en production.
+
+### Utiliser la base Docker Compose avec Spring Boot
+
+Pour connecter l'application lancée sur la machine à la base Docker Compose, démarrez le service puis surchargez explicitement les paramètres Spring Boot :
+
+```bash
+docker compose up -d
+
+export DB_URL="jdbc:postgresql://localhost:5432/travel_planner"
+export DB_USERNAME="travel_user"
+export DB_PASSWORD="travel_password"
+
+mvn spring-boot:run
+```
+
+Les variables `DB_URL`, `DB_USERNAME` et `DB_PASSWORD` ont priorité sur les valeurs par défaut de `application.yml`. Vous pouvez les adapter pour utiliser une autre instance PostgreSQL sans modifier le fichier de configuration.
+
+Si Spring Boot est exécuté dans un conteneur du même réseau Docker que PostgreSQL, utilisez le nom du service `postgres` comme hôte et le port interne `5432`, par exemple :
+
+```text
+jdbc:postgresql://postgres:5432/travel_planner
+```
+
+### Configuration de production
+
+Définissez explicitement `DB_URL`, `DB_USERNAME` et `DB_PASSWORD` à partir d'un gestionnaire de secrets. Ne réutilisez pas les identifiants de développement et ne commitez aucun secret.
+
+Hibernate utilise `ddl-auto: validate` : il vérifie la correspondance entre les entités et le schéma existant, mais ne crée ni ne modifie les tables. Les migrations SQL restent à appliquer manuellement selon la procédure documentée ci-dessus.
 
 ## Architecture
 `destination/` catalogue pays-villes; `trip/` demandes; `recommendation/` scoring; `config/` CORS; `common/` gestion des erreurs.
